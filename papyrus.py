@@ -58,7 +58,38 @@ def check_for_updates(callback):
 CONFIG_DIR    = Path.home() / ".config" / "papyrus"
 CONFIG_FILE   = CONFIG_DIR / "config.json"
 AUTOSTART     = Path.home() / ".config" / "autostart" / "papyrus.desktop"
-DEFAULT_DIRS  = [Path.home() / "Wallpapers" / "Papyrus", Path.home() / "Downloads", Path.home() / "Videos", Path.home() / "Pictures"]
+
+def _xdg_user_dir(name, fallback):
+    """Resolve a localized XDG user directory without evaluating shell code."""
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    user_dirs_file = config_home / "user-dirs.dirs"
+    key = f"XDG_{name}_DIR"
+    try:
+        for line in user_dirs_file.read_text().splitlines():
+            match = re.match(rf"^\s*{key}\s*=\s*(.*?)\s*$", line)
+            if not match:
+                continue
+            values = shlex.split(match.group(1), comments=True)
+            if not values:
+                break
+            value = values[0].replace("${HOME}", str(Path.home())).replace(
+                "$HOME", str(Path.home())
+            )
+            path = Path(value).expanduser()
+            if path.is_absolute() and path != Path.home():
+                return path
+            break
+    except (OSError, ValueError):
+        pass
+    return Path.home() / fallback
+
+
+DEFAULT_DIRS  = [
+    Path.home() / "Wallpapers" / "Papyrus",
+    _xdg_user_dir("DOWNLOAD", "Downloads"),
+    _xdg_user_dir("VIDEOS", "Videos"),
+    _xdg_user_dir("PICTURES", "Pictures"),
+]
 VIDEO_EXTS    = {".mp4", ".webm", ".mkv", ".avi", ".mov"}
 IMAGE_EXTS    = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 WALLPAPER_EXTS = VIDEO_EXTS | IMAGE_EXTS
@@ -1334,8 +1365,6 @@ class CWApp(Adw.Application):
         self.outputs = detect_outputs()
         self._selected_output = self.outputs[0]
         self._selected_scaling = "fit"
-        for d in DEFAULT_DIRS:
-            d.mkdir(parents=True, exist_ok=True)
         self._current_page = "library"
         self._rotation_source = None
         self._library_total = 0
